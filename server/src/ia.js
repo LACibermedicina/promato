@@ -92,8 +92,10 @@ export async function askAI({ system = '', messages, json = false }) {
     const p = providers[name];
     if (!p || !p.ok()) { errors.push(`${name}: não configurado`); continue; }
     try {
+      const inicio = Date.now();
       const text = p.proprio ? await p.run(sys, messages) : await withTimeout(signal => p.run(sys, messages, signal));
       if (!text.trim()) throw new Error('resposta vazia');
+      console.log(`[ia] ${name} respondeu em ${Math.round((Date.now() - inicio) / 1000)} s${errors.length ? '; antes: ' + errors.join('; ') : ''}`);
       if (json) {
         const m = text.match(/\{[\s\S]*\}/);
         return { provider: name, value: JSON.parse(m ? m[0] : text) };
