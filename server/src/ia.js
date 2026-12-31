@@ -30,20 +30,20 @@ const providers = {
     ok: () => !!env.GEMINI_API_KEY,
     // Cada modelo tem o próprio tempo. Pede pouco raciocínio e JSON direto; se o modelo não aceitar, repete sem isso.
     run: async (system, messages) => {
-      const models = [...new Set([env.GEMINI_MODEL || 'gemini-flash-latest', ...String(env.GEMINI_FALLBACK_MODELS || 'gemini-flash-lite-latest').split(',').map(x => x.trim()).filter(Boolean)])].slice(0, 3);
-      let last;
+      const models = [...new Set([env.GEMINI_MODEL || 'gemini-flash-latest', ...String(env.GEMINI_FALLBACK_MODELS || '').split(',').map(x => x.trim()).filter(Boolean), 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'])].slice(0, 4);
+      const falhas = [];
       for (const model of models) for (const rapido of [true, false]) {
         try {
           const d = await withTimeout(signal => postJSON(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
             { 'x-goog-api-key': env.GEMINI_API_KEY },
             { systemInstruction: system ? { parts: [{ text: system }] } : undefined,
               contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-              ...(rapido ? { generationConfig: { responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' } } } : {}) }, signal), 25000);
+              ...(rapido ? { generationConfig: { responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' } } } : {}) }, signal), 20000);
           const t = d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
-          if (t.trim()) return t; last = new Error('resposta vazia'); break;
-        } catch (e) { last = e; if (!/^400 /.test(e.message)) break; }
+          if (t.trim()) return t; throw new Error('resposta vazia');
+        } catch (e) { falhas.push(`${model} ${motivo(e)}`); if (!/^400 /.test(e.message)) break; }
       }
-      throw last;
+      throw Object.assign(new Error('Gemini falhou'), { resumo: falhas.join(', ') });
     },
     proprio: true,
   },
@@ -76,6 +76,7 @@ function openaiCompat(base, key, model, system, messages, signal, fullUrl = fals
 
 // Só o código e o tipo do erro: a mensagem completa do provedor pode trazer parte da chave ou do pedido.
 const motivo = e => {
+  if (e.resumo) return e.resumo;
   if (e.name === 'AbortError') return 'demorou demais';
   const m = String(e.message).match(/^(\d{3}) /);
   if (!m) return e.name === 'SyntaxError' ? 'JSON inválido' : /vazia/.test(e.message) ? 'resposta vazia' : 'falha de conexão';
