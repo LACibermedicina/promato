@@ -41,7 +41,7 @@ app.post('/api/experiencia', limite(10, 10), teto, async (req, res) => {
     const r = await askAI({ messages: [{ role: 'user', content: N.pedidoIA(texto, q) }], json: true });
     N.leIA(r.value, q); // recusa resposta sem opção válida
     res.json({ valor: r.value });
-  } catch (e) { console.warn('[ia]', e.details?.map(d => d.split(' ').slice(0, 2).join(' ')).join('; ') || e.message); res.status(503).json({ erro: 'A IA não respondeu agora.' }); }
+  } catch (e) { console.warn('[ia]', e.details?.join('; ') || e.message); res.status(503).json({ erro: 'A IA não respondeu agora.' }); }
 });
 
 app.post('/api/pay/link', limite(20, 10), async (req, res) => {

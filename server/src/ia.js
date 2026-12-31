@@ -72,6 +72,14 @@ function openaiCompat(base, key, model, system, messages, signal, fullUrl = fals
     .then(d => d.choices?.[0]?.message?.content || '');
 }
 
+// Só o código e o tipo do erro: a mensagem completa do provedor pode trazer parte da chave ou do pedido.
+const motivo = e => {
+  if (e.name === 'AbortError') return 'demorou demais';
+  const m = String(e.message).match(/^(\d{3}) /);
+  if (!m) return e.name === 'SyntaxError' ? 'JSON inválido' : /vazia/.test(e.message) ? 'resposta vazia' : 'falha de conexão';
+  const t = String(e.message).match(/"(?:type|status|code)"\s*:\s*"([a-zA-Z_]{3,40})"/g)?.map(x => x.split('"')[3]).filter(x => x !== 'error');
+  return m[1] + (t?.length ? ' ' + t[0] : '');
+};
 export async function askAI({ system = '', messages, json = false }) {
   const order = [...new Set((env.AI_ORDER || 'claude,gemini,openai').split(',').map(s => ALIAS[s.trim()] || s.trim()).filter(Boolean))];
   const sys = json ? `${system}\nResponda SOMENTE com JSON válido, sem texto extra.` : system;
@@ -88,7 +96,7 @@ export async function askAI({ system = '', messages, json = false }) {
       }
       return { provider: name, text };
     } catch (e) {
-      errors.push(`${name}: ${e.message}`);
+      errors.push(`${name}: ${motivo(e)}`);
     }
   }
   const err = new Error('Nenhum provedor de IA respondeu');

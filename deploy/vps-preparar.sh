@@ -102,4 +102,9 @@ elif systemctl is-active --quiet caddy; then
 else erro "Não encontrei nginx nem Caddy ativos nesta VPS. Aponte o proxy de $DOMINIO para http://127.0.0.1:$PORTA."; exit 1; fi
 
 # ---------- conferência ----------
+echo "Provedores com chave: $(for k in ANTHROPIC_API_KEY GEMINI_API_KEY OPENAI_API_KEY; do grep -qE "^$k=.+" /etc/m3d/comum.env 2>/dev/null && printf '%s ' "$k"; done)"
+D="$(date -d '+200 days' +%F)"; V="$(date -d '+204 days' +%F)"
+R="$(curl -sS --max-time 100 -o /dev/null -w '%{http_code}' -H 'content-type: application/json' "http://127.0.0.1:$PORTA/api/experiencia" -d "{\"texto\":\"casal, rio e jantar, 4 dias\",\"q\":{\"de\":\"GO\",\"para\":\"p1\",\"ida\":\"$D\",\"volta\":\"$V\",\"pax\":2}}" || true)"
+if [ "$R" = 200 ]; then ok "IA respondeu"; else av "IA não respondeu ($R):"; journalctl -u "$APP" --since "-3 min" --no-pager -o cat | grep -F '[ia]' | tail -3 | cut -c1-300 || true; fi
+sleep 3
 if curl -fsS --max-time 15 "https://$DOMINIO/api/health"; then echo; ok "https://$DOMINIO no ar"; else av "https://$DOMINIO ainda não abre de fora (DNS ou HTTPS)."; fi
