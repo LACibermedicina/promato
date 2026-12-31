@@ -84,7 +84,13 @@ if systemctl is-active --quiet nginx; then
     if [ -n "$DNS" ] && [ "$DNS" = "$IP" ]; then
       command -v certbot >/dev/null || instalar certbot
       M=(--register-unsafely-without-email); [ -n "$EMAIL" ] && M=(-m "$EMAIL")
-      if certbot certonly --webroot -w /var/www/html -d "$DOMINIO" --non-interactive --agree-tos --deploy-hook "systemctl reload nginx" "${M[@]}"; then aplicar; ok "HTTPS ativo, com renovação automática"
+      # O Certbot só atende um pedido por vez na VPS: espera a vez dos outros apps, sem interromper ninguém.
+      certificado(){ local saida; for i in $(seq 1 16); do
+        if saida="$(certbot certonly --webroot -w /var/www/html -d "$DOMINIO" --non-interactive --agree-tos --deploy-hook "systemctl reload nginx" "${M[@]}" 2>&1)"; then return 0; fi
+        grep -q "Another instance of Certbot" <<<"$saida" || { echo "$saida" | tail -12; return 1; }
+        [ "$i" -gt 1 ] || { av "Certbot ocupado, aguardando:"; ps -eo pid,etime,args | grep -i "[c]ertbot" | cut -c1-160 || true; }
+        sleep 20; done; av "Certbot continuou ocupado:"; ps -eo pid,etime,args | grep -i "[c]ertbot" | cut -c1-160 || true; return 1; }
+      if certificado; then aplicar; ok "HTTPS ativo, com renovação automática"
       else av "O certificado não saiu agora. Rode o workflow de novo em alguns minutos."; fi
     else av "DNS de $DOMINIO aponta para ${DNS:-nada}, e esta VPS é ${IP:-desconhecida}: sem HTTPS por enquanto."; fi
   else ok "Certificado HTTPS já existe"; fi
