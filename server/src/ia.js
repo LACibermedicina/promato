@@ -30,7 +30,8 @@ const providers = {
     ok: () => !!env.GEMINI_API_KEY,
     // Cada modelo tem o próprio tempo. Pede pouco raciocínio e JSON direto; se o modelo não aceitar, repete sem isso.
     run: async (system, messages) => {
-      const models = [...new Set([env.GEMINI_MODEL || 'gemini-flash-latest', ...String(env.GEMINI_FALLBACK_MODELS || '').split(',').map(x => x.trim()).filter(Boolean), 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'])].slice(0, 4);
+      // O modelo leve vem primeiro: responde em poucos segundos, e quem espera é uma pessoa no celular.
+      const models = [...new Set(['gemini-3.5-flash-lite', env.GEMINI_MODEL || 'gemini-flash-latest', 'gemini-3.1-flash-lite', ...String(env.GEMINI_FALLBACK_MODELS || '').split(',').map(x => x.trim()).filter(Boolean)])].slice(0, 4);
       const falhas = [];
       for (const model of models) for (const rapido of [true, false]) {
         try {
