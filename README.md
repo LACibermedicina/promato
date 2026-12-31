@@ -6,7 +6,7 @@ Viagens porta a porta até o Rio Araguaia: transporte em até três trechos, exp
 
 | Pasta | Conteúdo |
 |---|---|
-| `server/public/` | App: `index.html`, `nucleo.js` (dados e preços), `voxel.js` (ícones e cenário), `gusto-dieta.js` (regras de dieta do Gusto) |
+| `server/public/` | App: `index.html`, `nucleo.js` (dados e preços), `voxel.js` (ícones e cenário), `gusto-dieta.js` (regras de dieta do Gusto), `idiomas.js` (tradução para espanhol, italiano, chinês, alemão e russo; texto novo em português precisa de uma linha no dicionário) |
 | `server/src/` | IA, pagamento e cálculo de preço no servidor |
 | `deploy/` | Instalação na VPS: serviço, proxy reverso e HTTPS |
 

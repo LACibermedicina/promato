@@ -38,7 +38,7 @@ app.post('/api/experiencia', limite(10, 10), teto, async (req, res) => {
   let q; const texto = String(req.body?.texto || '').trim().slice(0, 1200);
   try { q = limpa(req.body?.q); if (texto.length < 8) throw new Error('Escreva um pouco mais.'); } catch (e) { return res.status(400).json({ erro: e.message }); }
   try {
-    const r = await askAI({ messages: [{ role: 'user', content: N.pedidoIA(texto, q) }], json: true });
+    const r = await askAI({ messages: [{ role: 'user', content: N.pedidoIA(texto, q, String(req.body?.lg || 'pt')) }], json: true });
     N.leIA(r.value, q); // recusa resposta sem opção válida
     res.json({ valor: r.value });
   } catch (e) { console.warn('[ia]', e.details?.join('; ') || e.message); res.status(503).json({ erro: 'A IA não respondeu agora.' }); }
