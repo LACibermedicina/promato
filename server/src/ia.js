@@ -5,9 +5,9 @@
 const env = process.env;
 const TIMEOUT = Number(env.AI_TIMEOUT_MS || 30000);
 
-async function withTimeout(promiseFactory) {
+async function withTimeout(promiseFactory, ms = TIMEOUT) {
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), TIMEOUT);
+  const t = setTimeout(() => ctrl.abort(), ms);
   try { return await promiseFactory(ctrl.signal); } finally { clearTimeout(t); }
 }
 async function postJSON(url, headers, body, signal) {
@@ -28,22 +28,24 @@ const providers = {
   },
   gemini: {
     ok: () => !!env.GEMINI_API_KEY,
-    // tenta o modelo principal e, se falhar, os de GEMINI_FALLBACK_MODELS
-    run: async (system, messages, signal) => {
-      const models = [env.GEMINI_MODEL || 'gemini-flash-latest', ...String(env.GEMINI_FALLBACK_MODELS || '').split(',').map(x => x.trim()).filter(Boolean)];
+    // Cada modelo tem o próprio tempo. Pede pouco raciocínio e JSON direto; se o modelo não aceitar, repete sem isso.
+    run: async (system, messages) => {
+      const models = [...new Set([env.GEMINI_MODEL || 'gemini-flash-latest', ...String(env.GEMINI_FALLBACK_MODELS || 'gemini-flash-lite-latest').split(',').map(x => x.trim()).filter(Boolean)])].slice(0, 3);
       let last;
-      for (const model of models) {
+      for (const model of models) for (const rapido of [true, false]) {
         try {
-          const d = await postJSON(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          const d = await withTimeout(signal => postJSON(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
             { 'x-goog-api-key': env.GEMINI_API_KEY },
             { systemInstruction: system ? { parts: [{ text: system }] } : undefined,
-              contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) }, signal);
+              contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+              ...(rapido ? { generationConfig: { responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' } } } : {}) }, signal), 25000);
           const t = d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
-          if (t.trim()) return t; last = new Error('resposta vazia');
-        } catch (e) { last = e; if (signal.aborted) break; }
+          if (t.trim()) return t; last = new Error('resposta vazia'); break;
+        } catch (e) { last = e; if (!/^400 /.test(e.message)) break; }
       }
       throw last;
     },
+    proprio: true,
   },
   openai: {
     ok: () => !!env.OPENAI_API_KEY,
@@ -78,6 +80,8 @@ const motivo = e => {
   const m = String(e.message).match(/^(\d{3}) /);
   if (!m) return e.name === 'SyntaxError' ? 'JSON inválido' : /vazia/.test(e.message) ? 'resposta vazia' : 'falha de conexão';
   const t = String(e.message).match(/"(?:type|status|code)"\s*:\s*"([a-zA-Z_]{3,40})"/g)?.map(x => x.split('"')[3]).filter(x => x !== 'error');
+  const c = [[/credit balance/i, 'sem crédito'], [/quota|billing/i, 'sem cota'], [/usage limit/i, 'limite de uso'], [/model/i, 'modelo não aceito']].find(x => x[0].test(e.message));
+  if (c) return m[1] + ' ' + c[1];
   return m[1] + (t?.length ? ' ' + t[0] : '');
 };
 export async function askAI({ system = '', messages, json = false }) {
@@ -88,7 +92,7 @@ export async function askAI({ system = '', messages, json = false }) {
     const p = providers[name];
     if (!p || !p.ok()) { errors.push(`${name}: não configurado`); continue; }
     try {
-      const text = await withTimeout(signal => p.run(sys, messages, signal));
+      const text = p.proprio ? await p.run(sys, messages) : await withTimeout(signal => p.run(sys, messages, signal));
       if (!text.trim()) throw new Error('resposta vazia');
       if (json) {
         const m = text.match(/\{[\s\S]*\}/);
