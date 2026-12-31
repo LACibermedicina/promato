@@ -1,6 +1,7 @@
 # Publica o proMato na VPS a cada push na main, ou à mão em Actions > "Publicar na VPS" > Run workflow.
 # Mesmo modelo do APPET. Segredo OBRIGATÓRIO: VPS_SSH_KEY (a mesma chave do APPET).
-# Variáveis opcionais: VPS_HOST, VPS_USER, VPS_PORT, VPS_DIR, DOMINIO, EMAIL_CERT.
+# Variáveis opcionais: VPS_HOST, VPS_USER, VPS_PORT, EMAIL_CERT.
+# Pasta e domínio são fixos de propósito: numa chamada, as variáveis são as do outro repositório e apontariam para a pasta dele.
 name: Publicar na VPS
 on:
   push:
@@ -8,24 +9,32 @@ on:
     paths: ['server/**', 'deploy/**', '.github/workflows/deploy.yml']
   pull_request:
   workflow_dispatch:
+  # Permite que outro repositório da mesma conta publique o proMato com a chave que já tem (ex.: APPET).
+  workflow_call:
+    secrets:
+      VPS_SSH_KEY:
+        required: true
 permissions:
   contents: read
 concurrency:
-  group: publicar-vps-${{ github.ref }}
+  group: publicar-promato-${{ github.ref }}
   cancel-in-progress: false
 env:
   HOST: ${{ vars.VPS_HOST || '159.223.22.82' }}
   USUARIO: ${{ vars.VPS_USER || 'root' }}
   PORTA_SSH: ${{ vars.VPS_PORT || '22' }}
-  PASTA: ${{ vars.VPS_DIR || '/opt/promato' }}
-  DOMINIO: ${{ vars.DOMINIO || 'promato.m3d.pro' }}
+  PASTA: /opt/promato
+  DOMINIO: promato.m3d.pro
   EMAIL_CERT: ${{ vars.EMAIL_CERT || '' }}
 jobs:
   testar:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+        with:
+          repository: LACibermedicina/promato
+          ref: ${{ github.repository == 'LACibermedicina/promato' && github.sha || 'main' }}
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: npm ci --no-audit --no-fund && npm test
         working-directory: server
@@ -37,6 +46,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          repository: LACibermedicina/promato
+          ref: ${{ github.repository == 'LACibermedicina/promato' && github.sha || 'main' }}
       - name: Preparar SSH
         env:
           KEY: ${{ secrets.VPS_SSH_KEY }}
