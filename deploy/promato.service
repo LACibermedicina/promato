@@ -1,0 +1,22 @@
+[Unit]
+Description=proMato (Node.js)
+After=network.target
+
+[Service]
+Type=simple
+User=promato
+WorkingDirectory=__DIR__/server
+EnvironmentFile=__DIR__/server/.env
+# credenciais comuns a todos os apps m3d.pro (m3d-env); carregadas por último, prevalecem
+EnvironmentFile=-/etc/m3d/comum.env
+ExecStart=/usr/bin/env node src/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=__DIR__/server/data
+
+[Install]
+WantedBy=multi-user.target

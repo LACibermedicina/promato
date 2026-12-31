@@ -1,0 +1,57 @@
+# Publica o proMato na VPS a cada push na main, ou à mão em Actions > "Publicar na VPS" > Run workflow.
+# Mesmo modelo do APPET. Segredo OBRIGATÓRIO: VPS_SSH_KEY (a mesma chave do APPET).
+# Variáveis opcionais: VPS_HOST, VPS_USER, VPS_PORT, VPS_DIR, DOMINIO, EMAIL_CERT.
+name: Publicar na VPS
+on:
+  push:
+    branches: [main]
+    paths: ['server/**', 'deploy/**', '.github/workflows/deploy.yml']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publicar-vps-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  HOST: ${{ vars.VPS_HOST || '159.223.22.82' }}
+  USUARIO: ${{ vars.VPS_USER || 'root' }}
+  PORTA_SSH: ${{ vars.VPS_PORT || '22' }}
+  PASTA: ${{ vars.VPS_DIR || '/opt/promato' }}
+  DOMINIO: ${{ vars.DOMINIO || 'promato.m3d.pro' }}
+  EMAIL_CERT: ${{ vars.EMAIL_CERT || '' }}
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund && npm test
+        working-directory: server
+      - run: bash -n deploy/vps-preparar.sh
+  publicar:
+    needs: testar
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Preparar SSH
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::Falta o segredo VPS_SSH_KEY neste repositório (Settings > Secrets and variables > Actions). Use a mesma chave do APPET."; exit 1; fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/vps && chmod 600 ~/.ssh/vps
+          for i in 1 2 3 4; do ssh-keyscan -T 15 -p "$PORTA_SSH" -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null; [ -s ~/.ssh/known_hosts ] && break; sleep 15; done
+          [ -s ~/.ssh/known_hosts ] || { echo "::error::A VPS não respondeu na porta SSH $PORTA_SSH."; exit 1; }
+          echo "SSH=ssh -i $HOME/.ssh/vps -p $PORTA_SSH -o ServerAliveInterval=30 $USUARIO@$HOST" >> "$GITHUB_ENV"
+      - name: Copiar o app
+        run: |
+          $SSH "mkdir -p '$PASTA' && command -v rsync >/dev/null"
+          rsync -az --delete --exclude '.env' --exclude 'node_modules/' --exclude 'data/' -e "ssh -i $HOME/.ssh/vps -p $PORTA_SSH" server deploy "$USUARIO@$HOST:$PASTA/"
+      - name: Instalar, proxy reverso e HTTPS
+        run: |
+          EXTRA=""; [ -n "$EMAIL_CERT" ] && EXTRA="--email '$EMAIL_CERT'"
+          $SSH "cd '$PASTA' && bash deploy/vps-preparar.sh --dominio '$DOMINIO' $EXTRA"
